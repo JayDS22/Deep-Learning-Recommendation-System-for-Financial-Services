@@ -45,24 +45,26 @@ A production-grade Neural Collaborative Filtering (NeuMF) recommendation engine 
 
 ```mermaid
 flowchart TD
-    subgraph CLIENTS[Clients]
-        C1[Client App<br/>React/JS]
-        C2[Mobile App<br/>iOS/Android]
-        C3[Admin Panel<br/>Dashboard]
+    subgraph clients ["Clients"]
+        direction LR
+        c1["Client App<br/>React / JS"]
+        c2["Mobile App<br/>iOS / Android"]
+        c3["Admin Panel<br/>Dashboard"]
     end
-    GW[API Gateway<br/>FastAPI Port 8000]
-    C1 --> GW
-    C2 --> GW
-    C3 --> GW
-    GW --> REC[Recommendation Engine<br/>Top-K, Filtering, Similarity]
-    GW --> USR[User Profile Service<br/>Demographics, Fin. Profile, History]
-    GW --> ANL[Analytics Service<br/>Trending, Metrics, Coverage]
-    REC --> MOD[NeuMF Model PyTorch<br/>GMF + MLP Fusion Layer]
-    USR --> MOD
-    ANL --> MOD
-    MOD --> UP[(User Profiles<br/>10K)]
-    MOD --> PC[(Product Catalog<br/>500)]
-    MOD --> IH[(Interaction History<br/>100K+)]
+
+    clients --> gw["API Gateway<br/>FastAPI · Port 8000"]
+
+    gw --> rec["Recommendation Engine<br/>Top-K recs · Filtering · Similarity"]
+    gw --> user["User Profile Service<br/>Demographics · Financial profile · History"]
+    gw --> ana["Analytics Service<br/>Trending · Metrics · Coverage"]
+
+    rec --> model["NeuMF Model (PyTorch)<br/>GMF + MLP Fusion Layer"]
+    user --> model
+    ana --> model
+
+    model --> up["User Profiles<br/>(10K)"]
+    model --> pc["Product Catalog<br/>(500)"]
+    model --> ih["Interaction History<br/>(100K+)"]
 ```
 
 ---
@@ -73,51 +75,62 @@ The system implements Neural Collaborative Filtering (NeuMF) as described by He 
 
 ```mermaid
 flowchart TD
-    UID[User ID] --> GMFU[GMF User Embedding 64-d]
-    UID --> MLPU[MLP User Embedding 64-d]
-    PID[Product ID] --> GMFP[GMF Product Embedding 64-d]
-    PID --> MLPP[MLP Product Embedding 64-d]
-    GMFU --> EWP[Element-wise Product 64-d]
-    GMFP --> EWP
-    MLPU --> CONC[Concatenate 128-d]
-    MLPP --> CONC
-    CONC --> D1[Dense 256<br/>BatchNorm + ReLU + Dropout]
-    D1 --> D2[Dense 128<br/>BatchNorm + ReLU + Dropout]
-    D2 --> D3[Dense 64<br/>BatchNorm + ReLU + Dropout]
-    D3 --> D4[Dense 32<br/>BatchNorm + ReLU + Dropout]
-    EWP --> FUSE[Concatenate 64 + 32 = 96]
-    D4 --> FUSE
-    FUSE --> D5[Dense 48<br/>ReLU + Dropout]
-    D5 --> D6[Dense 1<br/>Sigmoid]
-    D6 --> OUT[Prediction 0,1<br/>User-Product Affinity]
+    uid[User ID]
+    pid[Product ID]
+
+    uid --> gmfu["GMF User<br/>Embedding (64-d)"]
+    uid --> mlpu["MLP User<br/>Embedding (64-d)"]
+    pid --> gmfp["GMF Product<br/>Embedding (64-d)"]
+    pid --> mlpp["MLP Product<br/>Embedding (64-d)"]
+
+    gmfu --> gmf["Element-wise Product<br/>(64-d)"]
+    gmfp --> gmf
+
+    mlpu --> cat["Concatenate<br/>(128-d)"]
+    mlpp --> cat
+
+    cat --> d256["Dense (256)<br/>BatchNorm + ReLU + Dropout"]
+    d256 --> d128["Dense (128)<br/>BatchNorm + ReLU + Dropout"]
+    d128 --> d64["Dense (64)<br/>BatchNorm + ReLU + Dropout"]
+    d64 --> d32["Dense (32)<br/>BatchNorm + ReLU + Dropout"]
+
+    gmf --> fuse["Concatenate<br/>(64 + 32 = 96)"]
+    d32 --> fuse
+
+    fuse --> d48["Dense (48)<br/>ReLU + Dropout"]
+    d48 --> d1["Dense (1)<br/>Sigmoid"]
+    d1 --> pred["Prediction [0, 1]<br/>User-Product Affinity"]
 ```
 
 ### Training Pipeline
 
 ```mermaid
 flowchart LR
-    A[Generate Synthetic Data] --> B[Preprocess & Encode]
-    B --> C[Negative Sampling 4:1]
-    C --> D[Train/Val/Test Split<br/>80/10/10]
-    D --> E[NeuMF Forward + BCE]
-    E --> F[Adam + LR Sched + Grad Clip]
-    F --> G[Early Stopping<br/>patience]
-    G --> H[Save Best Model]
+    gen["Generate<br/>Synthetic Data"] --> pre["Preprocess<br/>+ Encode"]
+    pre --> neg["Negative Sampling<br/>(4:1)"]
+    neg --> split["Train / Val / Test Split<br/>(80 / 10 / 10)"]
+    split --> nmf["NeuMF Forward<br/>+ BCE"]
+    nmf --> adam["Adam +<br/>LR Scheduler + Clip"]
+    adam --> stop["Early Stopping<br/>(patience)"]
+    stop --> save[Save Best Model]
 ```
 
 ### Recommendation Flow
 
 ```mermaid
 flowchart TD
-    A[User Request] --> B[Filter Candidates]
-    B --> CAT[Exclude Owned<br/>Category, Risk Level]
-    B --> SCO[Score via NeuMF]
-    SCO --> CF[CF Score 0.85]
-    SCO --> POP[Popularity Score 0.15]
-    CF --> RANK[Blend & Rank Top-K]
-    POP --> RANK
-    CAT --> RANK
-    RANK --> OUT[Recommendations<br/>with confidence scores]
+    req[User Request] --> filt[Filter Candidates]
+    filt --> excl["Exclude Owned<br/>Category<br/>Risk Level"]
+    filt --> score[Score via NeuMF]
+
+    score --> cf["CF Score<br/>(0.85)"]
+    score --> pop["Popularity Score<br/>(0.15)"]
+
+    excl --> blend["Blend and Rank<br/>Top-K"]
+    cf --> blend
+    pop --> blend
+
+    blend --> rec["Recommendations<br/>(with confidence scores)"]
 ```
 
 ---

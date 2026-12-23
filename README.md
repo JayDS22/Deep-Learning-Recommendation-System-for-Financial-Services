@@ -43,52 +43,28 @@ A production-grade Neural Collaborative Filtering (NeuMF) recommendation engine 
 
 ## System Architecture
 
-```
-+---------------------------------------------------------------------------------+
-|                        SYSTEM ARCHITECTURE OVERVIEW                             |
-+---------------------------------------------------------------------------------+
+```mermaid
+flowchart TD
+    subgraph clients ["Clients"]
+        direction LR
+        c1["Client App<br/>React / JS"]
+        c2["Mobile App<br/>iOS / Android"]
+        c3["Admin Panel<br/>Dashboard"]
+    end
 
-+---------------+    +---------------+    +---------------+
-|   Client App  |    |  Mobile App   |    |  Admin Panel  |
-|   (React/JS)  |    |  (iOS/Android)|    |  (Dashboard)  |
-+-------+-------+    +-------+-------+    +-------+-------+
-        |                    |                    |
-        +--------------------+--------------------+
-                             |
-                     +-------v--------+
-                     |   API Gateway  |
-                     |   (FastAPI)    |
-                     |   Port 8000    |
-                     +-------+--------+
-                             |
-         +-------------------+-------------------+
-         |                   |                   |
-+--------v--------+  +------v--------+  +-------v--------+
-| Recommendation  |  |  User Profile |  |   Analytics    |
-|    Engine       |  |   Service     |  |   Service      |
-|                 |  |               |  |                |
-| - Top-K Recs    |  | - Demographics|  | - Trending     |
-| - Filtering     |  | - Fin. Profile|  | - Metrics      |
-| - Similarity    |  | - History     |  | - Coverage     |
-+--------+--------+  +------+--------+  +-------+--------+
-         |                   |                   |
-         +-------------------+-------------------+
-                             |
-                     +-------v--------+
-                     |   NeuMF Model  |
-                     |   (PyTorch)    |
-                     |                |
-                     | GMF + MLP      |
-                     | Fusion Layer   |
-                     +-------+--------+
-                             |
-                 +-----------+-----------+
-                 |           |           |
-         +-------v---+ +----v----+ +----v------+
-         |  User     | | Product | |Interaction|
-         |  Profiles | | Catalog | |  History  |
-         |  (10K)    | |  (500)  | |  (100K+)  |
-         +-----------+ +---------+ +-----------+
+    clients --> gw["API Gateway<br/>FastAPI · Port 8000"]
+
+    gw --> rec["Recommendation Engine<br/>Top-K recs · Filtering · Similarity"]
+    gw --> user["User Profile Service<br/>Demographics · Financial profile · History"]
+    gw --> ana["Analytics Service<br/>Trending · Metrics · Coverage"]
+
+    rec --> model["NeuMF Model (PyTorch)<br/>GMF + MLP Fusion Layer"]
+    user --> model
+    ana --> model
+
+    model --> up["User Profiles<br/>(10K)"]
+    model --> pc["Product Catalog<br/>(500)"]
+    model --> ih["Interaction History<br/>(100K+)"]
 ```
 
 ---
@@ -97,118 +73,64 @@ A production-grade Neural Collaborative Filtering (NeuMF) recommendation engine 
 
 The system implements Neural Collaborative Filtering (NeuMF) as described by He et al. (WWW 2017), combining two complementary pathways:
 
-```
-+------------------------------------------------------------------+
-|                    NeuMF MODEL ARCHITECTURE                       |
-+------------------------------------------------------------------+
+```mermaid
+flowchart TD
+    uid[User ID]
+    pid[Product ID]
 
-            User ID                          Product ID
-               |                                |
-       +-------+-------+                +-------+-------+
-       |               |                |               |
-  +----v----+    +-----v----+     +-----v----+   +-----v----+
-  |GMF User |    |MLP User  |     |GMF Prod  |   |MLP Prod  |
-  |Embedding|    |Embedding |     |Embedding |   |Embedding |
-  | (64-d)  |    | (64-d)   |     | (64-d)   |   | (64-d)   |
-  +----+----+    +-----+----+     +-----+----+   +-----+----+
-       |               |                |               |
-       |               +------+--------+                |
-       |                      |                         |
-  +----v-----------+   +------v------+                  |
-  |  Element-wise  |   | Concatenate |<-----------------+
-  |   Product      |   |  (128-d)    |
-  |   (64-d)       |   +------+------+
-  +----+-----------+          |
-       |              +-------v-------+
-       |              |  Dense (256)  |
-       |              |  BatchNorm    |
-       |              |  ReLU+Dropout |
-       |              +-------+-------+
-       |              +-------v-------+
-       |              |  Dense (128)  |
-       |              |  BatchNorm    |
-       |              |  ReLU+Dropout |
-       |              +-------+-------+
-       |              +-------v-------+
-       |              |  Dense (64)   |
-       |              |  BatchNorm    |
-       |              |  ReLU+Dropout |
-       |              +-------+-------+
-       |              +-------v-------+
-       |              |  Dense (32)   |
-       |              |  BatchNorm    |
-       |              |  ReLU+Dropout |
-       |              +-------+-------+
-       |                      |
-  +----v----------------------v----+
-  |     Concatenate (64+32=96)     |
-  +--------------+-----------------+
-                 |
-         +-------v-------+
-         |  Dense (48)   |
-         |  ReLU+Dropout |
-         +-------+-------+
-         +-------v-------+
-         |  Dense (1)    |
-         |   Sigmoid     |
-         +-------+-------+
-                 |
-                 v
-        Prediction [0, 1]
-     (User-Product Affinity)
+    uid --> gmfu["GMF User<br/>Embedding (64-d)"]
+    uid --> mlpu["MLP User<br/>Embedding (64-d)"]
+    pid --> gmfp["GMF Product<br/>Embedding (64-d)"]
+    pid --> mlpp["MLP Product<br/>Embedding (64-d)"]
+
+    gmfu --> gmf["Element-wise Product<br/>(64-d)"]
+    gmfp --> gmf
+
+    mlpu --> cat["Concatenate<br/>(128-d)"]
+    mlpp --> cat
+
+    cat --> d256["Dense (256)<br/>BatchNorm + ReLU + Dropout"]
+    d256 --> d128["Dense (128)<br/>BatchNorm + ReLU + Dropout"]
+    d128 --> d64["Dense (64)<br/>BatchNorm + ReLU + Dropout"]
+    d64 --> d32["Dense (32)<br/>BatchNorm + ReLU + Dropout"]
+
+    gmf --> fuse["Concatenate<br/>(64 + 32 = 96)"]
+    d32 --> fuse
+
+    fuse --> d48["Dense (48)<br/>ReLU + Dropout"]
+    d48 --> d1["Dense (1)<br/>Sigmoid"]
+    d1 --> pred["Prediction [0, 1]<br/>User-Product Affinity"]
 ```
 
 ### Training Pipeline
 
-```
-+------------------------------------------------------------------+
-|                      TRAINING PIPELINE                            |
-+------------------------------------------------------------------+
-
-  +---------+    +----------+    +----------+    +-------------+
-  | Generate |--->|Preprocess|--->| Negative |--->| Train/Val/  |
-  |Synthetic |    |& Encode  |    | Sampling |    | Test Split  |
-  |  Data    |    |          |    | (4:1)    |    |(80/10/10)   |
-  +---------+    +----------+    +----------+    +------+------+
-                                                        |
-  +---------+    +----------+    +----------+    +------v------+
-  |  Save   |<---|  Early   |<---|  Adam +  |<---|  NeuMF     |
-  |  Best   |    | Stopping |    | LR Sched |    |  Forward   |
-  |  Model  |    |(patience)|    | + Clip   |    |  + BCE     |
-  +---------+    +----------+    +----------+    +-------------+
+```mermaid
+flowchart LR
+    gen["Generate<br/>Synthetic Data"] --> pre["Preprocess<br/>+ Encode"]
+    pre --> neg["Negative Sampling<br/>(4:1)"]
+    neg --> split["Train / Val / Test Split<br/>(80 / 10 / 10)"]
+    split --> nmf["NeuMF Forward<br/>+ BCE"]
+    nmf --> adam["Adam +<br/>LR Scheduler + Clip"]
+    adam --> stop["Early Stopping<br/>(patience)"]
+    stop --> save[Save Best Model]
 ```
 
 ### Recommendation Flow
 
-```
-+------------------------------------------------------------------+
-|                    RECOMMENDATION FLOW                             |
-+------------------------------------------------------------------+
+```mermaid
+flowchart TD
+    req[User Request] --> filt[Filter Candidates]
+    filt --> excl["Exclude Owned<br/>Category<br/>Risk Level"]
+    filt --> score[Score via NeuMF]
 
-  User Request --> Filter Candidates --> Score via NeuMF
-       |                |                     |
-       |          +-----+------+              |
-       |          | Exclude    |              |
-       |          | Owned      |         +----v-----+
-       |          | Category   |         | CF Score |
-       |          | Risk Level |         | (0.85)   |
-       |          +------------+         +----+-----+
-       |                                      |
-       |                                +-----v------+
-       |                                | Popularity |
-       |                                |  Score     |
-       |                                |  (0.15)    |
-       |                                +-----+------+
-       |                                      |
-       |                                +-----v------+
-       +--------------------------------|  Blend &   |
-                                        |  Rank      |
-                                        |  Top-K     |
-                                        +-----+------+
-                                              |
-                                              v
-                                        Recommendations
-                                     (with confidence scores)
+    score --> cf["CF Score<br/>(0.85)"]
+    score --> pop["Popularity Score<br/>(0.15)"]
+
+    excl --> blend["Blend and Rank<br/>Top-K"]
+    cf --> blend
+    pop --> blend
+
+    blend --> rec["Recommendations<br/>(with confidence scores)"]
 ```
 
 ---
